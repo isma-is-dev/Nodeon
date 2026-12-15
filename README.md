@@ -22,44 +22,36 @@ greet("World")
 
 ## Installation
 
-Requirements: **Node.js 18+**, npm.
-
-### From npm (recommended)
-
-```bash
-npm install -g nodeon-lang   # instala el CLI global
-
-# o por proyecto
-npm install nodeon-lang --save-dev
-
-# ejecutar
-nodeon run main.no
-```
-
-### Desde el repo
+For development use npm and a recent **Node.js 22** or **24** release.
+Use this checkout for unreleased features such as the experimental WebAssembly target.
 
 ```bash
-npm install           # install dependencies
-npm test              # run 307 tests
+npm ci --ignore-scripts
+npm run build:bootstrap
+node bin/nodeon-self.js --version
 ```
+
+The npm package is called `nodeon-lang`; the installed CLI command is `nodeon`.
+In the examples below, `node bin/nodeon-self.js` runs this checkout instead of a
+globally installed version.
 
 ## CLI
 
 ```bash
 # Compile .no → .js
-node cli/bin.js build hello.no
+node bin/nodeon-self.js build examples/life.no
 
 # Compile with minification
-node cli/bin.js build -min hello.no
+node bin/nodeon-self.js build -min examples/life.no
 
 # Compile with source map
-node cli/bin.js build --map hello.no
+node bin/nodeon-self.js build --map examples/life.no
 
-# Compile and run in memory
-node cli/bin.js run hello.no
+# Compile and run your own script in memory
+node bin/nodeon-self.js run main.no
 
 # Version
-node cli/bin.js --version
+node bin/nodeon-self.js --version
 ```
 
 Compilation errors show line, column, and caret:
@@ -174,45 +166,74 @@ interface Shape {                    // type-only (stripped from output)
 
 > **Note:** `#` is NOT for comments — it's for private class fields (`#name`).
 
+## Experimental WebAssembly
+
+Run the same Nodeon program as JavaScript and as a standalone WebAssembly
+module. From a checkout after `npm ci --ignore-scripts`:
+
+```bash
+npm run demo:wasm
+```
+
+The demo builds the compiler, invokes the public CLI twice, instantiates the
+binary with **no host imports**, and compares both results with an
+[independent reference](examples/life-reference.mjs). It exits nonzero on
+a mismatch and removes its temporary outputs. The [8×8 simulation](examples/life.no)
+uses four neighbours, not eight. It returns the cumulative population after
+each step, so the population can die out while the cumulative count stays at four.
+
+| Steps | 0 | 1 | 2 | 3 | 4 | 8 | 16 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Expected total | 0 | 3 | 4 | 4 | 4 | 4 | 4 |
+
+To keep and run the binary after building:
+
+```bash
+node bin/nodeon-self.js build --wasm examples/life.no life.wasm
+node -e "const b = require('node:fs').readFileSync('life.wasm'); const m = new WebAssembly.Module(b); console.log(new WebAssembly.Instance(m).exports.simulate(2))"
+# 4
+```
+
+**Scope.** `nodeon build --wasm <input.no> [output.wasm]` compiles one file.
+Without an output path it writes a sibling `.wasm`. The output directory must
+exist. Use functions with numeric arguments and results at the host boundary.
+The simulation also exercises loops, calls, arrays and records internally.
+Functions can be exported even without the `export` keyword. Values such as
+strings and records use linear-memory addresses, not native JS values.
+
+**Limits.** This is not a drop-in replacement for JS. The single-file command
+does not link imports, run top-level statements, read `nodeon.json` or accept
+JS build flags. It rejects syntax errors and known unsupported expressions
+such as `??` instead of silently writing JavaScript or replacing a previous
+artifact. A valid binary alone does not guarantee equivalent behaviour for
+arbitrary programs. The TypeScript backend's WAT output is a diagnostic
+preview for numeric IR, not a disassembly of the emitted binary.
+
 ## Project Structure
 
 ```
-src-ts-deprecated/            # TypeScript compiler (Deprecated)
-  compiler/
-    lexer/                    # Tokenizer with line:col tracking
-    parser/                   # Pratt parser (1700 lines)
-    ast/                      # 70+ AST node type definitions
-    generator/                # JS code generator + source map builder
-    type-checker.ts           # Structural type checker with inference
-    compile.ts                # Public API: compile(), compileToAST()
-  language/                   # Keywords, operators, tokens, precedence
-src/                          # Self-hosted compiler (15 .no modules)
-  compiler/                   # Componentized: lexer, parser (5 files), generator, type-checker
-  language/                   # Language definitions in Nodeon
-dist/                         # Compiled self-hosted compiler
-  nodeon-compiler.cjs         # Bundled compiler (98.5kb)
-cli/                          # CLI (build/run/version)
-packages/
-  language-server/            # Full LSP server (1400+ lines)
-  vscode-extension/           # VS Code extension (syntax + LSP client)
-scripts/                      # Build scripts for bootstrap pipeline
-tests/                        # 307 Vitest tests (lexer, parser, e2e, bootstrap)
-examples/                     # Example .no programs
+src/                          # Nodeon sources for the JS compiler and CLI
+bootstrap/compiler/           # TypeScript bootstrap and experimental WASM backend
+dist/                         # Generated bundles, including nodeon-cli.cjs and nodeon-wasm.cjs
+bin/nodeon-self.js            # Public nodeon executable
+packages/                     # Language server, VS Code extension and libraries
+scripts/                      # Build scripts and parity demo
+tests/                        # Vitest suites
+examples/                     # Example programs and the independent Life reference
 docs/                         # Technical documentation
 ```
 
 ## Testing
 
 ```bash
-npm test              # run all 307 tests
-npm run test:watch    # watch mode
+npm test
+npm run test:watch
+npm test -- tests/wasm-api.test.ts tests/wasm-cli.test.ts tests/program.test.ts
 ```
 
-**307 tests** covering:
-- **Lexer** — tokens, numbers (hex/bin/oct/sci/bigint), strings, template literals, operators, comments, position tracking
-- **Parser** — declarations, functions, control flow, switch, try/catch, expressions, interpolation, classes, imports, destructuring, pattern matching, type annotations
-- **E2E** — full compilation .no → .js verifying correct output
-- **Bootstrap** — self-compilation: compiled compiler compiles all 15 of its own .no source files
+The source-level tests cover parsing, type checking, JS generation and WASM
+execution. The CLI suite builds an isolated checkout, invokes the executable
+from outside the project, and checks both successful and failed builds.
 
 ## VS Code Extension
 
@@ -246,18 +267,15 @@ code --install-extension nodeon-vscode-extension-0.0.1.vsix
 
 ## Self-Hosting
 
-The Nodeon compiler is self-hosting — it can compile its own source code:
-
 ```bash
-node scripts/build-no.js     # Compile 15 .no files → dist-no/*.js
-node scripts/bundle-no.js    # Bundle → dist-no/nodeon-compiler.cjs
+npm run build:bootstrap      # Start from TypeScript; generate dist/
+npm run build                # Prefer the compiled Nodeon compiler when available
+npm run build:verify         # Compare successive self-hosted compiler bundles
 ```
 
-The self-hosted compiler is a full reimplementation in Nodeon (15 modules, ~3000 lines) with a componentized parser architecture:
-
-```
-ParserBase → ParserTypes → ParserExpressions → ParserStatements → Parser
-```
+The bootstrap and self-hosted verification are separate checks. The WebAssembly
+backend is bundled from TypeScript; the JS compiler is written in Nodeon.
+See the [bootstrap notes](bootstrap/DEPRECATED.md).
 
 ## Documentation
 
@@ -283,18 +301,19 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for exhaustive technical docu
 - [x] Full LSP (diagnostics, hover, completions, go-to-definition, formatting, rename, references, semantic tokens, code actions)
 - [x] VS Code extension with professional syntax highlighting
 - [x] Self-hosting bootstrap (compiler compiles itself)
-- [x] 307 tests with Vitest
-- [x] GitHub Actions CI (Node 18/20/22)
+- [x] Experimental single-file WebAssembly target with a [JS parity demo](#experimental-webassembly)
+- [x] Vitest compiler and CLI tests
+- [x] GitHub Actions CI (Node 20/22)
 
 ### Next 🚧
-- [ ] **npm publish** — `npm install -g nodeon`
+- [ ] **npm publish** — `npm install -g nodeon-lang`
 - [ ] **Multi-file compilation** — resolve imports across .no files
 - [ ] **Exhaustive type checking** — narrowing, exhaustiveness checks
 - [ ] **VS Code Marketplace** — publish extension
 
 ### Future 🔭
 - [ ] **Nodeon stdlib** — idiomatic wrappers for fs, path, http
-- [ ] **WASM target** — compile to WebAssembly
+- [ ] **WASM target** — extend language coverage and expose multi-file linking in the CLI
 - [ ] **Integrated bundler** — resolve imports and emit a single .js
 
 ## License

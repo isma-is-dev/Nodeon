@@ -1,8 +1,8 @@
 // A small game simulation, written in Nodeon and run through BOTH backends.
 //
-// This is the end-to-end check: the language the user wants to build with
-// (web, mobile, games) has to survive a real program, not a feature list.
-// A grid of entities, movement, collision, scoring — the parts any game needs.
+// Run `npm run demo:wasm` to compare JS and WebAssembly against the
+// independent reference in life-reference.mjs. This example tests grid
+// updates and population counts, not a complete game engine.
 //
 // A grid is a record holding a flat list of cells; the program has nested
 // loops, a conditional inside a loop and a call per cell.
@@ -36,9 +36,9 @@ fn countNeighbours(g, r, c) {
 // One tick of the simulation. Returns the next grid.
 //
 // This is Conway's Life with ORTHOGONAL neighbours only — up, down, left and
-// right, not the eight around. A real glider needs the diagonals and does not
-// survive this; a five-cell pattern does, which is what makes the answer a
-// known number and the test worth having.
+// right, not the eight around. The five seeded cells do not form a stable
+// glider under this rule. The first three populations are 3, 1 and 0, so
+// simulate returns the cumulative counts 3, 4 and 4.
 fn step(g) {
   const next = makeGrid(g.rows, g.cols)
   for r in 0..(g.rows - 1) {

@@ -1,21 +1,16 @@
-# ⚠️ DEPRECATED — TypeScript Compiler Sources
+# Which TypeScript sources are still in use?
 
-This `src-ts-deprecated/` directory contains the **original TypeScript-based compiler** for Nodeon.
+The primary JavaScript compiler and CLI live in [`src/`](../src). Prefer
+`nodeon` (`bin/nodeon-self.js`) to the legacy `nodeon-ts` launcher.
 
-**It is no longer actively maintained.** The self-hosted compiler in `src-no/` is the primary implementation and receives all new features and bug fixes.
+The TypeScript tree is **not** entirely obsolete. A checkout without a compiled
+compiler starts with `bootstrap/compiler/compile.ts`, and the experimental
+[WebAssembly target](../README.md#experimental-webassembly) is implemented in
+`bootstrap/compiler/compile-wasm.ts` and `bootstrap/compiler/ir/`. The build
+bundles it separately as `dist/nodeon-wasm.cjs`. JavaScript and browser
+compilation do not load this backend.
 
-## Why keep it?
-
-- **Bootstrap fallback**: If the self-hosted compiler ever breaks, this TS version can be used to rebuild it via `npm run build:bootstrap`.
-- **Reference**: The TS source served as the blueprint for the `.no` rewrite.
-
-## What to use instead
-
-- **Self-hosted compiler**: `src/` (primary, actively maintained)
-- **CLI binary**: `bin/nodeon-self.js` (`nodeon` command)
-- **Build**: `npm run build` (uses self-hosted by default)
-
-## Status
-
-- Last synchronized with self-hosted: **March 2026** (generic type checking + interface conformance)
-- New features added after this point will **only** be implemented in `src-no/`.
+Use `npm run build:bootstrap` for a fresh build. Run `npm run demo:wasm`
+to compare the real CLI outputs against a hand-written reference. Most Vitest
+compiler tests resolve the TypeScript sources, so passing them alone does not
+prove that the packaged CLI works or that self-compilation reaches a fixpoint.
