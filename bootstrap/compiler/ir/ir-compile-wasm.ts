@@ -217,21 +217,6 @@ class StringTable {
     return address + TAG_BYTES;
   }
 
-  /**
-   * Reserve a closure record for a function that captures NOTHING, and return
-   * its address. It never changes, so it lives in the static image and every
-   * reference to that function shares it.
-   */
-  reserveClosureRecord(thunkIndex: number, captureCount: number): number {
-    const address = this.align(8);
-    for (let i = 0; i < 4; i++) this.buf.push((TAG_CLOSURE >>> (i * 8)) & 0xff);
-    for (let i = 0; i < 2; i++) {
-      const value = i === 0 ? thunkIndex : captureCount;
-      for (let b = 0; b < 4; b++) this.buf.push((value >>> (b * 8)) & 0xff);
-    }
-    return address + TAG_BYTES;
-  }
-
   private align(n: number): number {    while (this.buf.length % n !== 0) this.buf.push(0);
     return this.buf.length;
   }
@@ -3615,22 +3600,6 @@ function emitInst(inst: IRInstruction, ctx: CompileCtx, buf: number[]): void {
     case "exprstmt": {
       emitValue(inst.value, ctx, "i32", buf);
       buf.push(OP.drop);
-      break;
-    }
-    case "storeelement": {
-      // `a[i] = v`. The address is built the same way the indexed READ builds
-      // it, and the value is stored with the width the read would load.
-      const isAddressArray = isAddressArrayValue(ctx, (inst as any).array);
-
-      emitElementAddress((inst as any).array, (inst as any).index, ctx, buf);
-      if (isAddressArray) {
-        emitValue((inst as any).value, ctx, "i32", buf);
-        buf.push(OP.i32_store);
-      } else {
-        emitValue((inst as any).value, ctx, "f64", buf);
-        buf.push(OP.f64_store);
-      }
-      emitU32MemArg(buf, 0, 0);
       break;
     }
     case "arraypush": {

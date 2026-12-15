@@ -37,7 +37,10 @@ export function runBuild(args) {
     console.error(RED + "error" + RESET + ": " + err.message);
     process.exit(1);
   }
-  const output = positional[1] || config?.outDir ? path.resolve(config.outDir, path.basename(input).replace(/\.no$/, ".js")) : undefined;
+  let output = positional[1];
+  if (!output && config?.outDir) {
+    output = path.resolve(config.outDir, path.basename(input).replace(/\.no$/, ".js"));
+  }
   const absInput = path.resolve(input);
   const filesToCompile = collectDependencies(absInput);
   let compiled = 0;
@@ -48,7 +51,8 @@ export function runBuild(args) {
       const outPath = (file === absInput) ? output : undefined;
       const result = compileFile(relFile, outPath, { minify: minify, write: true, sourceMap: sourceMap, check: check });
       const extra = [minify ? "minified" : "", sourceMap ? "+map" : ""].filter(Boolean).join(", ");
-      console.log("  " + GREEN + "✓" + RESET + " " + path.basename(relFile) + " → " + path.basename(result.out) + extra ? " (" + extra + ")" : "");
+      const suffix = extra ? " (" + extra + ")" : "";
+      console.log("  " + GREEN + "✓" + RESET + " " + path.basename(relFile) + " → " + path.basename(result.out) + suffix);
       if (result.diagnostics && result.diagnostics.length > 0) {
         printDiagnostics(relFile, result.diagnostics);
       }

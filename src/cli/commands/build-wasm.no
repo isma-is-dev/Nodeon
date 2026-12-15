@@ -1,0 +1,45 @@
+// The experimental target is a single module, not a JS build with a new
+// extension. In particular it cannot use the JS cache, nodeon.json or --prod.
+const fs = require("fs")
+const path = require("path")
+
+export fn runBuildWasm(args) {
+  const files = args.filter((arg) => arg != "--wasm")
+  if files.length < 1 || files.length > 2 || files.some((arg) => arg.startsWith("-")) {
+    console.error("Usage: nodeon build --wasm <input.no> [output.wasm]")
+    process.exitCode = 1
+    return
+  }
+
+  const input = files[0]
+  const output = files[1] || input.replace(/\.no$/, ".wasm")
+  if !input.endsWith(".no") || !output.endsWith(".wasm") {
+    console.error("WebAssembly requires a .no input and a .wasm output")
+    process.exitCode = 1
+    return
+  }
+
+  try {
+    // __dirname is dist/ in the shipped CLI. Load the TS-backed target only
+    // when requested. A missing bundle must never fall back to JavaScript.
+    const compiler = require(path.join(__dirname, "nodeon-wasm.cjs"))
+    const result = compiler.compileToWasm(fs.readFileSync(input, "utf8"))
+    if !result.exports.length {
+      throw new Error("No functions to export. Define a function in this file.")
+    }
+
+    // Only replace an existing artifact after a complete, validated write.
+    const tempDir = fs.mkdtempSync(path.join(path.dirname(output), ".nodeon-wasm-"))
+    try {
+      const tempFile = path.join(tempDir, "module.wasm")
+      fs.writeFileSync(tempFile, result.wasm)
+      fs.renameSync(tempFile, output)
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    }
+    console.log(input + " → " + output + " (" + result.wasm.length + " bytes)")
+  } catch (err) {
+    console.error(input + ": " + err.message)
+    process.exitCode = 1
+  }
+}

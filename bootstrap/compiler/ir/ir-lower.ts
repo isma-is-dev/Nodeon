@@ -830,12 +830,6 @@ class BlockBuilder {
 
   scopes: { breakLabel: string; continueLabel: string | null }[] = [];
   /**
-   * How many `try` bodies the statement being lowered is inside. A call at any
-   * depth must not propagate a pending exception, or it would leave the function
-   * past the `catch` waiting for it.
-   */
-  tryAfters: { after: string; value: IRValue | null }[] = [];
-  /**
    * Where a `return` inside a `try` body has to go, and what it carries.
    *
    * `try { return boom(n) } catch (e) { … }` cannot return straight from the
