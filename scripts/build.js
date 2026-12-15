@@ -3,7 +3,7 @@
 //
 // Strategy:
 //   1. If dist/nodeon-compiler.cjs exists → use self-hosted compiler (fast, no TS deps)
-//   2. Otherwise → bootstrap from TypeScript compiler (requires ts-node)
+//   2. Otherwise → bootstrap from TypeScript sources using esbuild
 //
 // Usage:
 //   node scripts/build.js              # auto-detect best compiler
@@ -57,25 +57,42 @@ function findNoFiles(dir) {
   return results;
 }
 
-function loadCompiler(mode) {
-  if (mode === "self") {
-    return require(BUNDLE_PATH);
-  }
-  // Bootstrap: load TS compiler via ts-node with alias mapping to src-ts-deprecated
-  require("ts-node").register({ transpileOnly: true });
-  require("tsconfig-paths").register({
-    baseUrl: path.resolve(__dirname, ".."),
-    paths: {
-      // Bootstrap compiler lives under bootstrap/, mirror aliases there
-      "@language/*": ["bootstrap/language/*"],
-      "@lexer/*": ["bootstrap/compiler/lexer/*"],
-      "@parser/*": ["bootstrap/compiler/parser/*"],
-      "@compiler/*": ["bootstrap/compiler/*"],
-      "@ast/*": ["bootstrap/compiler/ast/*"],
-      "@src/*": ["bootstrap/*"],
+// The clean build and the experimental WebAssembly backend share the TS
+// front end. Resolve aliases here instead of relying on workspace-hoisted
+// ts-node/tsconfig-paths or on tsconfig.json, which points at the .no tree.
+function bundleBootstrap(entry, outfile) {
+  const root = path.resolve(__dirname, "../bootstrap");
+  require("esbuild").buildSync({
+    entryPoints: [path.join(root, "compiler", entry)],
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node18",
+    alias: {
+      "@language": path.join(root, "language"),
+      "@lexer": path.join(root, "compiler/lexer"),
+      "@parser": path.join(root, "compiler/parser"),
+      "@compiler": path.join(root, "compiler"),
+      "@ast": path.join(root, "compiler/ast"),
+      "@src": root,
     },
   });
-  return require("../bootstrap/compiler/compile");
+}
+
+function loadCompiler(mode) {
+  if (mode === "self") return require(BUNDLE_PATH);
+
+  // buildAll replaces dist after loading the compiler. This temporary
+  // bundle must not end up in the npm package or overwrite a known-good one.
+  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "nodeon-build-"));
+  const file = path.join(dir, "bootstrap.cjs");
+  try {
+    bundleBootstrap("compile.ts", file);
+    return require(file);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function buildAll(compiler, label) {
