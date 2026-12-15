@@ -1,44 +1,52 @@
-// ── Compile to WebAssembly ───────────────────────────────────────────
-// High-level API: .no source → WASM binary or WAT text.
-
+// Source-level, single-module WebAssembly API.
+import type { Program } from "@ast/nodes";
 import { compileToAST } from "@compiler/compile";
-import { lowerToIR, optimizeIR, eliminateDeadCode } from "@compiler/ir/index";
-import { emitWasm } from "@compiler/ir/ir-emit-wasm";
-import { compileIRToWasmBinary, compileIRToWasmDesc } from "@compiler/ir/ir-compile-wasm";
+import { lowerToWasmIR, emitWasm, compileIRToWasmBinary } from "@compiler/ir/index";
 import type { IRModule } from "@compiler/ir/ir-nodes";
-import type { WasmEmitResult } from "@compiler/ir/ir-emit-wasm";
 
 export interface WasmCompileResult {
   wasm: Uint8Array;
+  /** Diagnostic text for numeric IR, not a disassembly of the binary. */
   wat: string;
+  /** Function exports of the binary (not the memory export). */
   exports: string[];
   ir: IRModule;
 }
 
 export function compileToWasm(source: string): WasmCompileResult {
-  const ast = compileToAST(source);
-  const ir = lowerToIR(ast);
-  let optimized = optimizeIR(ir);
-  optimized = eliminateDeadCode(optimized);
+  const ast: Program & { errors?: SyntaxError[] } = compileToAST(source);
+  if (ast.errors?.length) {
+    throw new SyntaxError("Nodeon syntax error: " + ast.errors.map((e) => e.message).join("; "));
+  }
+  for (const stmt of ast.body) {
+    if (stmt.type === "ImportDeclaration" || (stmt.type === "ExportDeclaration" && stmt.source)) {
+      throw new Error("WebAssembly: this single-file API cannot resolve imports or re-exports");
+    }
+    const decl = stmt.type === "ExportDeclaration" ? stmt.declaration : stmt;
+    if (!decl || !["FunctionDeclaration", "VariableDeclaration", "ClassDeclaration",
+      "InterfaceDeclaration", "TypeAliasDeclaration"].includes(decl.type)) {
+      throw new Error(`WebAssembly: unsupported top-level statement (${stmt.type})`);
+    }
+  }
 
-  // Generate WAT text
-  const watResult: WasmEmitResult = emitWasm(optimized);
-
-  // Generate WASM binary
-  const wasm = compileIRToWasmBinary(optimized);
-
-  return {
-    wasm,
-    wat: watResult.wat,
-    exports: watResult.exports,
-    ir: optimized,
-  };
+  // Match the backend's conformance path. The generic optimizer discards
+  // diagnostics and address metadata, and its liveness pass does not see
+  // operands of WebAssembly-specific instructions such as storeelement.
+  const ir = lowerToWasmIR(ast);
+  const wasm = compileIRToWasmBinary(ir);
+  // The binary emitter hoists literal constants. Nothing executes any
+  // remaining globals, so accepting them would silently drop initialization.
+  if (ir.globals.length) {
+    throw new Error("WebAssembly: unsupported top-level initialization; use a function or literal const");
+  }
+  // Validate the actual artifact and report what the engine will expose.
+  // WAT is a separate, partial emitter and cannot be the source of truth.
+  const module = new WebAssembly.Module(wasm);
+  const exports = WebAssembly.Module.exports(module)
+    .filter((entry) => entry.kind === "function").map((entry) => entry.name);
+  return { wasm, wat: emitWasm(ir).wat, exports, ir };
 }
 
 export function compileToWat(source: string): string {
-  const ast = compileToAST(source);
-  const ir = lowerToIR(ast);
-  let optimized = optimizeIR(ir);
-  optimized = eliminateDeadCode(optimized);
-  return emitWasm(optimized).wat;
+  return compileToWasm(source).wat;
 }
