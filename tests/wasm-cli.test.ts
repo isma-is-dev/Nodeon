@@ -182,6 +182,31 @@ describe("nodeon build --native", () => {
     expect(readFileSync(artifact, "utf8")).toBe("old artifact");
   });
 
+  it.skipIf(!rustAvailable && !requireRust)("keeps grouped operators and signed zero across the CLI targets", () => {
+    const source = join(scratch, "grouped.no");
+    writeFileSync(source, [
+      "fn main(x: number): number {",
+      "  if x == 0 { return 1 / x }",
+      "  if !(x > 0) { return -(x + 2) }",
+      "  return -(-x)",
+      "}",
+    ].join("\n"));
+    for (const flags of [[], ["--wasm", "--portable"], ["--native"]]) {
+      const result = run("build", ...flags, source);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    const binary = join(scratch, process.platform === "win32" ? "grouped.exe" : "grouped.native");
+    const js = new Function(readFileSync(join(scratch, "grouped.js"), "utf8") + "\nreturn main;")();
+    const module = new WebAssembly.Module(readFileSync(join(scratch, "grouped.wasm")));
+    const wasm = new WebAssembly.Instance(module).exports.main as (n: number) => number;
+    for (const [arg, expected] of [["0", Infinity], ["-0", -Infinity], ["3", 3], ["-7", 5]] as const) {
+      const native = spawnSync(binary, [arg], { encoding: "utf8", timeout: 5000 });
+      expect(native.status, native.stderr).toBe(0);
+      expect([js(Number(arg)), wasm(Number(arg)), Number(native.stdout.trim())])
+        .toEqual([expected, expected, expected]);
+    }
+  }, 50_000);
+
   it.skipIf(!rustAvailable && !requireRust)("builds and runs the same kernel on JS, WASM and native", () => {
     expect(rustAvailable, "Set RUSTC to a working host Rust compiler").toBe(true);
     const input = join(root, "examples/native-fractal.no");

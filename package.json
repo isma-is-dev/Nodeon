@@ -13,6 +13,7 @@
     "build:verify": "node scripts/build.js --verify",
     "build:bootstrap": "node scripts/build.js --bootstrap",
     "demo:wasm": "npm run build:bootstrap && node scripts/demo-wasm.mjs",
+    "bench:native": "npm run build:bootstrap && node scripts/bench-native.mjs",
     "build:cli": "node scripts/build-cli.js",
     "build:lsp": "npm run build -w nodeon-vscode-extension",
     "build:ext": "npm run build -w nodeon-vscode-extension",

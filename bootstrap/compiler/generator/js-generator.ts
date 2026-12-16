@@ -824,8 +824,15 @@ function emitExpression(expr: Expression, ctx: GenContext): string {
       return emitCall(expr, ctx);
     case "BinaryExpression":
       return emitBinary(expr, ctx);
-    case "UnaryExpression":
-      return `${expr.operator}${emitExpression(expr.argument, ctx)}`;
+    case "UnaryExpression": {
+      const arg = emitExpression(expr.argument, ctx);
+      // The AST, not the precedence of the printed text, decides what is
+      // negated. Joining adjacent signs can also turn -(-x) into --x.
+      const atomic = ["Identifier", "Literal", "CallExpression", "MemberExpression",
+        "UnaryExpression", "UpdateExpression"].includes(expr.argument.type);
+      const joinedSigns = (expr.operator === "-" || expr.operator === "+") && arg.startsWith(expr.operator);
+      return expr.operator + (!atomic || joinedSigns ? "(" + arg + ")" : arg);
+    }
     case "UpdateExpression":
       return expr.prefix
         ? `${expr.operator}${emitExpression(expr.argument, ctx)}`

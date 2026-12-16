@@ -28,6 +28,18 @@ describe("portable numeric core", () => {
     expect(wasm(source)()).toBe(expected);
   });
 
+  it("keeps grouped negation and adjacent signs equivalent to JS", () => {
+    const source = [
+      "fn main(x: number): number {",
+      "  if !(x > 0) { return -(x + 2) }",
+      "  return -(-x)",
+      "}",
+    ].join("\n");
+    const js = new Function(compile(source, { strict: true }).js + "\nreturn main;")();
+    const portable = wasm(source);
+    expect([js(-7), js(3), portable(-7), portable(3)]).toEqual([5, 3, 5, 3]);
+  });
+
   it("uses typed calls, nested bindings and returns out of loops", () => {
     const source = [
       "fn small(n: number): boolean = n <= 0.75",

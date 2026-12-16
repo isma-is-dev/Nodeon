@@ -1,6 +1,6 @@
 ![Nodeon Logo](packages/vscode-extension/assets/no-image.svg)
 
-**Nodeon** is a programming language that compiles to JavaScript. It combines Python's simplicity with TypeScript's robustness while maintaining full compatibility with the JS/Node.js ecosystem.
+**Nodeon** is a programming language that compiles to JavaScript. It combines Python's simplicity with TypeScript's robustness while maintaining full compatibility with the JS/Node.js ecosystem. Its experimental checked Core profile also targets native executables and memoryless WebAssembly.
 
 ```
 fn greet(name) {
@@ -23,7 +23,7 @@ greet("World")
 ## Installation
 
 For development use npm and a recent **Node.js 22** or **24** release.
-Use this checkout for unreleased features such as the experimental WebAssembly target.
+Use this checkout for unreleased features such as the experimental native and WebAssembly targets.
 
 ```bash
 npm ci --ignore-scripts
@@ -209,15 +209,35 @@ artifact. A valid binary alone does not guarantee equivalent behaviour for
 arbitrary programs. The TypeScript backend's WAT output is a diagnostic
 preview for numeric IR, not a disassembly of the emitted binary.
 
+## Experimental Nodeon Core
+
+For small, typed numerical programs, compile the same `.no` source to a host
+executable or to a WebAssembly module with no imports or linear memory.
+
+```bash
+node bin/nodeon-self.js build --native examples/native-fractal.no fractal.native
+./fractal.native 160 0.015625
+node bin/nodeon-self.js build --wasm --portable examples/native-fractal.no fractal.wasm
+
+# Validate and compare JS, WASM Core, native output and optimized Rust
+npm run bench:native
+```
+
+The native build needs `rustc` locally. Its executable does not need Node.js
+at runtime. Core requires an explicitly typed numeric `main` and verifies
+types, branches and returns before emitting code. This is a separate profile
+from the general JS and WASM backends, not native support for every Nodeon
+program. See the [Core contract, verified platforms and benchmark](docs/native-core.md).
+
 ## Project Structure
 
 ```
 src/                          # Nodeon sources for the JS compiler and CLI
-bootstrap/compiler/           # TypeScript bootstrap and experimental WASM backend
-dist/                         # Generated bundles, including nodeon-cli.cjs and nodeon-wasm.cjs
+bootstrap/compiler/           # TypeScript bootstrap, checked Core and WASM backends
+dist/                         # Generated CLI, compiler and target bundles
 bin/nodeon-self.js            # Public nodeon executable
 packages/                     # Language server, VS Code extension and libraries
-scripts/                      # Build scripts and parity demo
+scripts/                      # Build scripts, parity demo and native comparison
 tests/                        # Vitest suites
 examples/                     # Example programs and the independent Life reference
 docs/                         # Technical documentation
