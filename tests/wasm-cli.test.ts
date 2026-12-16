@@ -12,7 +12,7 @@ const project = join(scratch, "compiler");
 const cli = join(project, "bin/nodeon-self.js");
 
 beforeAll(() => {
-  for (const item of ["src", "bootstrap", "scripts/build.js", "bin/nodeon-self.js"]) {
+  for (const item of ["src", "bootstrap", "scripts/build.js", "bin/nodeon-self.js", "bin/nodeon.js"]) {
     cpSync(join(root, item), join(project, item), { recursive: true });
   }
   const output = execFileSync(process.execPath, ["scripts/build.js", "--verify"], {
@@ -26,14 +26,31 @@ beforeAll(() => {
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-function run(...args: string[]) {
-  const result = spawnSync(process.execPath, [cli, ...args], {
+function invoke(entry: string, ...args: string[]) {
+  const result = spawnSync(process.execPath, [entry, ...args], {
     cwd: scratch, encoding: "utf8", timeout: 15_000,
     env: { ...process.env, NODEON_CACHE: "none" },
   });
   if (result.error) throw result.error;
   return result;
 }
+
+const run = (...args: string[]) => invoke(cli, ...args);
+
+it("runs the standalone smoke example and supports the deprecated binary", () => {
+  const example = join(root, "examples/hello.no");
+  const result = run("run", example);
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("Hello Ismael");
+  expect(result.stdout).toContain("x = 3");
+  const legacy = join(project, "bin/nodeon.js");
+  const version = invoke(legacy, "--version");
+  expect(version.status, version.stderr).toBe(0);
+  expect(version.stdout).toBe(run("--version").stdout);
+  const oldBuild = invoke(legacy, "build", example, "hello.js");
+  expect(oldBuild.status, oldBuild.stderr).toBe(0);
+  expect(readFileSync(join(scratch, "hello.js"), "utf8")).toContain("greet(");
+}, 30_000);
 
 describe("nodeon build --wasm", () => {
   it("advertises the target and builds a standalone module by default", () => {

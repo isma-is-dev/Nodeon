@@ -47,8 +47,8 @@ node bin/nodeon-self.js build -min examples/life.no
 # Compile with source map
 node bin/nodeon-self.js build --map examples/life.no
 
-# Compile and run your own script in memory
-node bin/nodeon-self.js run main.no
+# Compile and run the dependency-free example in memory
+node bin/nodeon-self.js run examples/hello.no
 
 # Version
 node bin/nodeon-self.js --version

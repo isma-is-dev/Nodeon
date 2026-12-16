@@ -1,5 +1,3 @@
-import mongodb from "mongodb"
-
 fn greet(name) {
     print("Hello {name}")
 }
