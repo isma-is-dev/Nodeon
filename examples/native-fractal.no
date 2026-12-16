@@ -1,0 +1,29 @@
+// Numeric kernel for Nodeon JS, WebAssembly and native.
+fn escapeSteps(cr: number, ci: number): number {
+  let x = 0.0
+  let y = 0.0
+  let steps = 0
+  while steps < 80 && x * x + y * y <= 4.0 {
+    const next = x * x - y * y + cr
+    y = 2.0 * x * y + ci
+    x = next
+    steps = steps + 1
+  }
+  return steps
+}
+
+fn main(side: number, shift: number): number {
+  let total = 0
+  let row = 0
+  while row < side {
+    const ci = 2.0 * row / side - 1.0
+    let col = 0
+    while col < side {
+      const cr = 3.0 * col / side - 2.0 + shift
+      total = total + escapeSteps(cr, ci)
+      col = col + 1
+    }
+    row = row + 1
+  }
+  return total
+}

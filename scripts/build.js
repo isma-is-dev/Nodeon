@@ -180,8 +180,9 @@ async function bundle() {
   const browserSize = (fs.statSync(BROWSER_BUNDLE_PATH).size / 1024).toFixed(1);
   console.log(`  Bundled: ${path.relative(process.cwd(), BROWSER_BUNDLE_PATH)}  (${browserSize}kb)`);
 
-  // Keep the experimental backend out of the default JS and browser bundles.
+  // Keep the experimental backends out of the default JS and browser bundles.
   bundleBootstrap("compile-wasm.ts", path.join(OUT_DIR, "nodeon-wasm.cjs"));
+  bundleBootstrap("compile-native.ts", path.join(OUT_DIR, "nodeon-native.cjs"));
 
   // Bundle CLI entry point (async build for plugin support)
   // CLI files use dynamic require('...compile.no') — resolve .no → .js

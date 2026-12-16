@@ -16,6 +16,7 @@ Project:
 Compile:
   build [options] <input> [output]   Compile .no to .js
   build --wasm <file.no> [out.wasm]  Compile one module to WebAssembly (experimental)
+  build --native <file.no> [out]    Build a typed native executable with rustc (experimental)
   build --prod                       Production build (bundle + pre-render)
   run <input>                        Compile and execute
   check <input>                      Type-check without compiling

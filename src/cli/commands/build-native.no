@@ -1,0 +1,56 @@
+// An opt-in host executable built from the checked numeric core.
+// Never forward user strings as Rust source or execute a shell.
+const fs = require("node:fs")
+const path = require("node:path")
+const childProcess = require("node:child_process")
+
+export fn runBuildNative(args) {
+  const files = args.filter((arg) => arg != "--native")
+  if args.length != files.length + 1 || files.length < 1 || files.length > 2 || files.some((arg) => arg.startsWith("-")) {
+    console.error("Usage: nodeon build --native <input.no> [output]")
+    process.exitCode = 1
+    return
+  }
+
+  const input = files[0]
+  const extension = process.platform == "win32" ? ".exe" : ".native"
+  const output = files[1] || input.replace(/\.no$/, extension)
+  if !input.endsWith(".no") || output.toLowerCase().endsWith(".no") {
+    console.error("Native build requires a .no input and an output path that is not .no")
+    process.exitCode = 1
+    return
+  }
+
+  try {
+    const compiler = require(path.join(__dirname, "nodeon-native.cjs"))
+    const rust = compiler.compileToRust(fs.readFileSync(input, "utf8"))
+    const destination = path.resolve(output)
+    const tempDir = fs.mkdtempSync(path.join(path.dirname(destination), ".nodeon-native-"))
+    try {
+      const rustFile = path.join(tempDir, "kernel.rs")
+      const artifact = path.join(tempDir, "kernel" + extension)
+      fs.writeFileSync(rustFile, rust)
+      const result = childProcess.spawnSync(process.env.RUSTC || "rustc", [
+        "--edition=2021", "--crate-name", "nodeon_kernel",
+        "-C", "opt-level=3", "-C", "codegen-units=1", "-C", "panic=abort", "-C", "strip=symbols",
+        "-o", artifact, rustFile
+      ], { encoding: "utf8", timeout: 120000, windowsHide: true })
+      if result.error {
+        if result.error.code == "ENOENT" {
+          throw new Error("rustc not found. Install Rust or set RUSTC to a rustc executable.")
+        }
+        throw result.error
+      }
+      if result.status != 0 {
+        throw new Error("rustc failed (" + (result.signal || result.status) + "): " + (result.stderr || "").trim())
+      }
+      fs.renameSync(artifact, destination)
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true })
+    }
+    console.log(input + " → " + output + " (" + fs.statSync(destination).size + " bytes)")
+  } catch (err) {
+    console.error(input + ": " + err.message)
+    process.exitCode = 1
+  }
+}

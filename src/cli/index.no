@@ -3,6 +3,7 @@ import { suggestClosest } from "./utils/strings.no"
 import { printHelp, printVersion } from "./commands/help.no"
 import { runInit } from "./commands/init.no"
 import { runBuild } from "./commands/build.no"
+import { runBuildNative } from "./commands/build-native.no"
 import { runBuildWasm } from "./commands/build-wasm.no"
 import { runRun, resolveNodeonFile } from "./commands/run.no"
 import { runCheck } from "./commands/check.no"
@@ -51,6 +52,10 @@ export async fn main(argv) {
 
   if cmd == "build" {
     const buildArgs = args.slice(1)
+    if buildArgs.includes("--native") {
+      runBuildNative(buildArgs)
+      return
+    }
     if buildArgs.includes("--wasm") {
       runBuildWasm(buildArgs)
       return

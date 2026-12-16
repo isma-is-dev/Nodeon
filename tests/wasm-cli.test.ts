@@ -129,3 +129,71 @@ describe("self-hosted JS after a cold fixpoint build", () => {
     expect(new Function('"use strict";\n' + js + '\nreturn ' + expression)()).toEqual(expected);
   }, 15_000);
 });
+
+describe("nodeon build --native", () => {
+  const rustc = process.env.RUSTC || "rustc";
+  const rustAvailable = spawnSync(rustc, ["--version"], { timeout: 10_000 }).status === 0;
+  const requireRust = process.env.NODEON_REQUIRE_RUST === "1";
+
+  it("advertises native and rejects conflicting targets and unsafe output paths", () => {
+    expect(run("--help").stdout).toContain("--native");
+    for (const flags of [
+      ["--native"], ["--native", "--native", "native.no"], ["--native", "--wasm", "native.no"],
+      ["--native", "--map", "native.no"], ["--native", "input.js"], ["--native", "native.no", "native.no"],
+    ]) {
+      const result = run("build", ...flags);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/usage|requires/i);
+    }
+  });
+
+  it("validates source before invoking rustc and preserves output on a toolchain error", () => {
+    const source = join(scratch, "rejected.no");
+    const artifact = join(scratch, "keep native");
+    writeFileSync(artifact, "old artifact");
+    const rejected = "fn main(): number = 'not a number'";
+    writeFileSync(source, rejected);
+    const unavailable = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], {
+      cwd: scratch, encoding: "utf8", timeout: 10_000,
+      env: { ...process.env, RUSTC: join(scratch, "missing rustc"), NODEON_CACHE: "none" },
+    });
+
+    const bad = unavailable("build", "--native", source, artifact);
+    expect(bad.status, bad.stderr).toBe(1);
+    expect(bad.stderr).toContain("number and boolean literals");
+    expect(readFileSync(source, "utf8")).toBe(rejected);
+    expect(readFileSync(artifact, "utf8")).toBe("old artifact");
+
+    writeFileSync(source, "fn main(): number = 4");
+    const result = unavailable("build", "--native", source, artifact);
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain("rustc not found");
+    expect(readFileSync(artifact, "utf8")).toBe("old artifact");
+  });
+
+  it.skipIf(!rustAvailable && !requireRust)("builds and runs the same kernel on JS, WASM and native", () => {
+    expect(rustAvailable, "Set RUSTC to a working host Rust compiler").toBe(true);
+    const input = join(root, "examples/native-fractal.no");
+    const binary = join(scratch, process.platform === "win32" ? "fractal native.exe" : "fractal native");
+    for (const args of [[input, "fractal.js"], ["--wasm", input, "fractal.wasm"], ["--native", input, binary]]) {
+      const result = run("build", ...args);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    const js = new Function(readFileSync(join(scratch, "fractal.js"), "utf8") + "\nreturn main;")();
+    const module = new WebAssembly.Module(readFileSync(join(scratch, "fractal.wasm")));
+    expect(WebAssembly.Module.imports(module)).toEqual([]);
+    const main = new WebAssembly.Instance(module).exports.main as (n: number, x: number) => number;
+    for (const [side, shift, expected] of [[0, 0, 0], [1, 0, 1], [8, 0, 1882], [19, -0.5, 8531], [160, 0.015625, 645950]]) {
+      const native = spawnSync(binary, [String(side), String(shift)], { encoding: "utf8", timeout: 5000 });
+      expect(native.status, native.stderr).toBe(0);
+      expect([js(side, shift), main(side, shift), Number(native.stdout.trim())])
+        .toEqual([expected, expected, expected]);
+    }
+    for (const args of [[], ["1", "0", "extra"], ["NaN", "0"], ["1", "Infinity"], ["bad", "0"]]) {
+      const native = spawnSync(binary, args, { encoding: "utf8", timeout: 5000 });
+      expect(native.status, native.stderr).toBe(2);
+      expect(native.stderr).toContain("Nodeon native");
+      expect(native.stdout).toBe("");
+    }
+  }, 50_000);
+});
