@@ -60,6 +60,11 @@ export async fn main(argv) {
       runBuildWasm(buildArgs)
       return
     }
+    if buildArgs.includes("--portable") {
+      console.error("--portable requires --wasm; --native already uses the checked core")
+      process.exitCode = 1
+      return
+    }
     if buildArgs.includes("--prod") || buildArgs.includes("--production") {
       await runBuildProd(buildArgs)
     } else {

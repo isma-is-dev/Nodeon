@@ -1,5 +1,7 @@
 // Source-level, single-module WebAssembly API.
 import type { Program } from "@ast/nodes";
+import { parseKernel } from "./native/parse";
+import { emitKernelWasm } from "./native/emit-wasm";
 import { compileToAST } from "@compiler/compile";
 import { lowerToWasmIR, emitWasm, compileIRToWasmBinary } from "@compiler/ir/index";
 import type { IRModule } from "@compiler/ir/ir-nodes";
@@ -49,4 +51,11 @@ export function compileToWasm(source: string): WasmCompileResult {
 
 export function compileToWat(source: string): string {
   return compileToWasm(source).wat;
+}
+
+/** Compile the same strict numeric core accepted by the native target. */
+export function compileToPortableWasm(source: string): { wasm: Uint8Array; exports: string[] } {
+  const wasm = emitKernelWasm(parseKernel(source));
+  const module = new WebAssembly.Module(wasm);
+  return { wasm, exports: WebAssembly.Module.exports(module).map(entry => entry.name) };
 }

@@ -167,6 +167,8 @@ export interface WasmModuleDesc {
   memoryPages?: number;
   /** Page index the runtime heap starts on (default 2 = address 131072). */
   heapStartPage?: number;
+  /** Emit no memory section or export for modules using only scalar values. */
+  memoryless?: boolean;
   /** Initial contents, at address 0. */
   data?: Uint8Array;
   /**
@@ -257,30 +259,35 @@ export function encodeWasmModule(desc: WasmModuleDesc): Uint8Array {
   // every store into the heap is out of bounds, the engine discards it, the
   // allocator never advances, and every record reads back as 0.
   const dataBytes = desc.data ? desc.data.length : 0;
-  const heapPages = desc.heapStartPage ?? 2; // heap begins on page 2
-  const neededPages = Math.max(
-    1,
-    desc.memoryPages ?? 0,
-    Math.ceil((dataBytes + 64) / 65536),
-    heapPages,
-  );
-  const memSection: number[] = [];
-  encodeU32(memSection, 1); // one memory
-  memSection.push(LIMITS_MIN_ONLY);
-  encodeU32(memSection, neededPages);
-  writeSection(bytes, SECTION_MEMORY, memSection);
+  if (desc.memoryless && dataBytes) throw new Error("A memoryless WebAssembly module cannot have data");
+  if (!desc.memoryless) {
+    const heapPages = desc.heapStartPage ?? 2; // heap begins on page 2
+    const neededPages = Math.max(
+      1,
+      desc.memoryPages ?? 0,
+      Math.ceil((dataBytes + 64) / 65536),
+      heapPages,
+    );
+    const memSection: number[] = [];
+    encodeU32(memSection, 1); // one memory
+    memSection.push(LIMITS_MIN_ONLY);
+    encodeU32(memSection, neededPages);
+    writeSection(bytes, SECTION_MEMORY, memSection);
+  }
 
   // Export section — functions, then the memory so the host can read it.
   const exportSection: number[] = [];
-  encodeU32(exportSection, desc.exports.length + 1);
+  encodeU32(exportSection, desc.exports.length + (desc.memoryless ? 0 : 1));
   for (const exp of desc.exports) {
     encodeString(exportSection, exp.name);
     exportSection.push(EXPORT_FUNC);
     encodeU32(exportSection, exp.funcIndex);
   }
-  encodeString(exportSection, "memory");
-  exportSection.push(EXPORT_MEM);
-  encodeU32(exportSection, 0);
+  if (!desc.memoryless) {
+    encodeString(exportSection, "memory");
+    exportSection.push(EXPORT_MEM);
+    encodeU32(exportSection, 0);
+  }
   writeSection(bytes, SECTION_EXPORT, exportSection);
 
   // Element section — one active segment of function indices at table slot 0,
@@ -375,7 +382,7 @@ export function encodeWasmModule(desc: WasmModuleDesc): Uint8Array {
 
 // ── Encoding Helpers ────────────────────────────────────────────────
 
-function encodeU32(buf: number[], value: number): void {
+export function encodeU32(buf: number[], value: number): void {
   // LEB128 unsigned encoding
   do {
     let byte = value & 0x7f;
@@ -416,9 +423,9 @@ export function encodeI32(buf: number[], value: number): void {
 }
 
 export function encodeF64(buf: number[], value: number): void {
-  const float = new Float64Array([value]);
-  const bytes = new Uint8Array(float.buffer);
-  for (let i = 0; i < 8; i++) buf.push(bytes[i]);
+  const bytes = new Uint8Array(8);
+  new DataView(bytes.buffer).setFloat64(0, value, true); // Wasm uses little-endian immediates.
+  for (const byte of bytes) buf.push(byte);
 }
 
 function encodeString(buf: number[], str: string): void {

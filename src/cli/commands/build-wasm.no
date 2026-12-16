@@ -4,9 +4,11 @@ const fs = require("fs")
 const path = require("path")
 
 export fn runBuildWasm(args) {
-  const files = args.filter((arg) => arg != "--wasm")
-  if files.length < 1 || files.length > 2 || files.some((arg) => arg.startsWith("-")) {
-    console.error("Usage: nodeon build --wasm <input.no> [output.wasm]")
+  const portable = args.includes("--portable")
+  const files = args.filter((arg) => arg != "--wasm" && arg != "--portable")
+  const flagCount = portable ? 2 : 1
+  if args.length != files.length + flagCount || files.length < 1 || files.length > 2 || files.some((arg) => arg.startsWith("-")) {
+    console.error("Usage: nodeon build --wasm [--portable] <input.no> [output.wasm]")
     process.exitCode = 1
     return
   }
@@ -23,7 +25,8 @@ export fn runBuildWasm(args) {
     // __dirname is dist/ in the shipped CLI. Load the TS-backed target only
     // when requested. A missing bundle must never fall back to JavaScript.
     const compiler = require(path.join(__dirname, "nodeon-wasm.cjs"))
-    const result = compiler.compileToWasm(fs.readFileSync(input, "utf8"))
+    const source = fs.readFileSync(input, "utf8")
+    const result = portable ? compiler.compileToPortableWasm(source) : compiler.compileToWasm(source)
     if !result.exports.length {
       throw new Error("No functions to export. Define a function in this file.")
     }

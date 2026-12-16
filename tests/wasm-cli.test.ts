@@ -65,6 +65,17 @@ describe("nodeon build --wasm", () => {
     expect((add as Function)(19, 23)).toBe(42);
   });
 
+  it("builds the checked core as a memoryless module without losing numeric precision", () => {
+    const name = "wide.no";
+    writeFileSync(join(scratch, name), "fn main(): number = 2147483648 + 1");
+    const result = run("build", "--wasm", "--portable", name);
+    expect(result.status, result.stderr).toBe(0);
+    const module = new WebAssembly.Module(readFileSync(join(scratch, "wide.wasm")));
+    expect(WebAssembly.Module.exports(module)).toEqual([{ name: "main", kind: "function" }]);
+    expect((new WebAssembly.Instance(module).exports.main as Function)()).toBe(2147483649);
+    expect(run("build", "--portable", name).stderr).toContain("--portable requires --wasm");
+  }, 15_000);
+
   it("runs the sample from outside the checkout with explicit output paths", () => {
     const input = join(root, "examples/life.no");
     for (const args of [["--wasm", input, "out file.wasm"], [input, "out file.js"]]) {
@@ -139,7 +150,7 @@ describe("nodeon build --native", () => {
     expect(run("--help").stdout).toContain("--native");
     for (const flags of [
       ["--native"], ["--native", "--native", "native.no"], ["--native", "--wasm", "native.no"],
-      ["--native", "--map", "native.no"], ["--native", "input.js"], ["--native", "native.no", "native.no"],
+      ["--native", "--map", "native.no"], ["--native", "--portable", "native.no"], ["--native", "input.js"], ["--native", "native.no", "native.no"],
     ]) {
       const result = run("build", ...flags);
       expect(result.status).toBe(1);
@@ -175,7 +186,7 @@ describe("nodeon build --native", () => {
     expect(rustAvailable, "Set RUSTC to a working host Rust compiler").toBe(true);
     const input = join(root, "examples/native-fractal.no");
     const binary = join(scratch, process.platform === "win32" ? "fractal native.exe" : "fractal native");
-    for (const args of [[input, "fractal.js"], ["--wasm", input, "fractal.wasm"], ["--native", input, binary]]) {
+    for (const args of [[input, "fractal.js"], ["--wasm", "--portable", input, "fractal.wasm"], ["--native", input, binary]]) {
       const result = run("build", ...args);
       expect(result.status, result.stderr).toBe(0);
     }

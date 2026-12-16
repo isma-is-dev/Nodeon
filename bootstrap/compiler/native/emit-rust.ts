@@ -67,7 +67,9 @@ export function emitRustProgram(kernel: Kernel): string {
     "    let out = " + fn(entry.id) + "(" + args + ");",
     // Round-trippable f64, including -0. Debug uses a compact exponent where
     // appropriate; formats non-finite *results* without pretending they're input.
-    '    println!("{out:?}");',
+    '    if out == f64::INFINITY { println!("Infinity"); }',
+    '    else if out == f64::NEG_INFINITY { println!("-Infinity"); }',
+    '    else { println!("{out:?}"); }',
     "}",
     "",
   ].join("\n");
