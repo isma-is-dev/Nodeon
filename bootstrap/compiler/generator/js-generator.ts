@@ -319,7 +319,7 @@ function emitVariable(v: VariableDeclaration, ctx: GenContext): string {
 }
 
 function emitIf(stmt: IfStatement, ctx: GenContext): string {
-  const inner = indented(ctx);
+  const inner = childScope(indented(ctx));
   const cond = emitExpression(stmt.condition, ctx);
   const body = stmt.consequent.map((s) => pad(inner) + emitStatement(s, inner)).join(ctx.nl);
   let out = `if${ctx.sp}(${cond})${ctx.sp}{${ctx.nl}${body}${ctx.nl}${pad(ctx)}}`;
@@ -328,7 +328,8 @@ function emitIf(stmt: IfStatement, ctx: GenContext): string {
     if (stmt.alternate.length === 1 && stmt.alternate[0].type === "IfStatement") {
       out += `${ctx.sp}else ${emitStatement(stmt.alternate[0], ctx)}`;
     } else {
-      const alt = stmt.alternate.map((s) => pad(inner) + emitStatement(s, inner)).join(ctx.nl);
+      const other = childScope(indented(ctx));
+      const alt = stmt.alternate.map((s) => pad(other) + emitStatement(s, other)).join(ctx.nl);
       out += `${ctx.sp}else${ctx.sp}{${ctx.nl}${alt}${ctx.nl}${pad(ctx)}}`;
     }
   }

@@ -539,7 +539,7 @@ export class ParserStatements extends ParserExpressions {
     const properties = []
     while !this.checkDelimiter('}') && !this.isAtEnd() {
       const propTok = this.advance()
-      if propTok.type != "Identifier" { this.error(propTok, "Expected property name in interface") }
+      if !this.isIdentifierLike(propTok) { this.error(propTok, "Expected property name in interface") }
       const propName = { type: "Identifier", name: propTok.value }
       let optional = false
       if this.checkOperator("?") {

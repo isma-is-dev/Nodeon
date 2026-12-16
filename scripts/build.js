@@ -242,6 +242,13 @@ function hashFile(filePath) {
 
   if (verify) {
     console.log("  Verifying fixpoint...\n");
+    // A cold checkout produces a TypeScript seed first. It is not a
+    // self-hosted generation: compare self(seed) with self(self(seed)).
+    if (mode === "bootstrap") {
+      const seed = require(BUNDLE_PATH);
+      buildAll(seed, "self-hosted");
+      await bundle();
+    }
     // Save Gen1 hash
     const gen1Hash = hashFile(BUNDLE_PATH);
 

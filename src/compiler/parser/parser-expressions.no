@@ -254,6 +254,30 @@ export class ParserExpressions extends ParserTypes {
       this.advance()
       return { type: "Identifier", name: "super" }
     }
+    // A callback in expression position is not a declaration. The bootstrap
+    // emits it as an arrow, with an implicit return for a final expression.
+    if token.type == "Keyword" && token.value == "fn" {
+      this.advance()
+      if this.peek().type == "Identifier" { this.advance() }
+      this.consumeDelimiter("(", "Expected '('")
+      const params = this.parseParamList()
+      this.consumeDelimiter(")", "Expected ')'")
+      if this.checkDelimiter(":") {
+        this.advance()
+        this.parseTypeAnnotation()
+      }
+      if this.checkOperator("=") {
+        this.advance()
+        return { type: "ArrowFunction", params: params, body: this.parseExpression(), async: false }
+      }
+      const body = this.parseBlock()
+      const last = body[body.length - 1]
+      if last && last.type == "ExpressionStatement" {
+        body[body.length - 1] = { type: "ReturnStatement", value: last.expression }
+      }
+      return { type: "ArrowFunction", params: params, body: body, async: false }
+    }
+
     // If-expression: if condition { ... } else { ... }
     if token.type == "Keyword" && token.value == "if" {
       this.advance()
@@ -363,6 +387,14 @@ export class ParserExpressions extends ParserTypes {
     if !this.checkDelimiter('}') {
       do {
         if this.checkDelimiter('}') { break }
+        if this.checkOperator("...") {
+          this.advance()
+          properties.push({
+            type: "ObjectProperty", key: { type: "Identifier", name: "..." },
+            value: this.parseExpression(), shorthand: false, computed: false, spread: true,
+          })
+          continue
+        }
         const keyTok = this.peek()
         let key = null
         let computed = false
@@ -453,6 +485,13 @@ export class ParserExpressions extends ParserTypes {
         }
       }
       if raw[i] == '{' {
+        // Standalone braces and "{ " are plain text, not unfinished holes.
+        const nextCh = i + 1 < raw.length ? raw[i + 1] : ""
+        if nextCh == "" || nextCh == "}" || (/\s/.test(nextCh) && !raw.includes("}", i + 1)) {
+          buffer = buffer + raw[i]
+          i = i + 1
+          continue
+        }
         if buffer {
           parts.push({ kind: "Text", value: buffer })
           buffer = ""

@@ -31,6 +31,17 @@ function expectRun(src: string, expr: string, want: unknown) {
 }
 
 describe("Execution: variables, bindings and scope", () => {
+  it("does not mistake declarations in sibling branches for outer assignments", () => {
+    const { js, diagnostics } = compile(`fn f(flag) {
+      if flag { let value = 2 } else { let value = 3 }
+      let value = 5
+      return value
+    }`);
+    expect(diagnostics).toEqual([]);
+    // In sloppy mode the missing declaration would just create a global.
+    expect(new Function('"use strict";\n' + js + '\nreturn [f(true), f(false)]')()).toEqual([5, 5]);
+  });
+
   it("binds a bare `x = v` on first use", () => {
     expectRun("x = 42", "x", 42);
   });

@@ -15,13 +15,14 @@ beforeAll(() => {
   for (const item of ["src", "bootstrap", "scripts/build.js", "bin/nodeon-self.js"]) {
     cpSync(join(root, item), join(project, item), { recursive: true });
   }
-  execFileSync(process.execPath, ["scripts/build.js", "--bootstrap"], {
+  const output = execFileSync(process.execPath, ["scripts/build.js", "--verify"], {
     cwd: project,
     env: { ...process.env, NODE_PATH: join(root, "node_modules") },
     stdio: "pipe",
-    timeout: 45_000,
+    timeout: 90_000, encoding: "utf8",
   });
-}, 50_000);
+  expect(output).toContain("Fixpoint verified");
+}, 95_000);
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -83,4 +84,31 @@ describe("nodeon build --wasm", () => {
     expect(readFileSync(input, "utf8")).toBe(valid);
     expect(existsSync(join(scratch, "bad.js"))).toBe(false);
   }, 30_000);
+});
+
+// These constructs occur in the compiler's own implementation. A stable
+// bundle hash is not enough if both generations emit the same wrong program.
+describe("self-hosted JS after a cold fixpoint build", () => {
+  it.each([
+    ["block-local bindings",
+      "fn compute(flag) {\n  if flag { let x = 1\n    x = x + 1 } else { let x = 3\n    x = x + 4 }\n  let x = 5\n  return x\n}",
+      "[compute(true), compute(false)]", [5,5]],
+    ["object spreads, callbacks and contextual property names",
+      "interface Item { type: string, value: number }\nfn transform(i: Item) {\n  const items = [i].map((p) => ({...p, value:p.value + 1}))\n  return items.filter(fn(p) { p.value > 3 }).map(fn(p) = p.type)\n}",
+      "transform({type:\"ok\",value:3})", ["ok"]],
+    ["a named callback as a value",
+      "fn make(n) { return fn add(x) { return x + n } }",
+      "make(2)(3)", 5],
+    ["both Unicode escapes and literal braces",
+      "fn label(n) { return \"{\" + \"\\u0041\\u{1F642}\" + \" {n}\" + \"}\" }",
+      "label(7)", "{A🙂 7}"],
+  ] as const)("executes %s", (_, source, expression, expected) => {
+    const input = join(scratch, "compiler-case.no");
+    const output = join(scratch, "compiler-case.js");
+    writeFileSync(input, source);
+    const result = run("build", input, output);
+    expect(result.status, result.stderr).toBe(0);
+    const js = readFileSync(output, "utf8");
+    expect(new Function('"use strict";\n' + js + '\nreturn ' + expression)()).toEqual(expected);
+  }, 15_000);
 });
